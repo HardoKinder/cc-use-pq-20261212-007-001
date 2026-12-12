@@ -1,10 +1,17 @@
-import { type Item, recordKey, type Caption, type Proof, type Locale, type Event } from "../program/events.js";
+import { type Item, recordKey, type Caption, type Proof, type Locale, type Event, type WithdrawalEvidence } from "../program/events.js";
 import { type Program, typed, origins } from "../program/intake.js";
+import { withdrawalGroupAt, judgeWithdrawalGroup } from "../program/withdrawals.js";
 import { hash } from "../stream/framing.js";
 
 export const LANGUAGES = ["zh", "en", "yue"] as const;
 export const captionHash = (text: string) => hash(Buffer.from(text.normalize("NFC"), "utf-8"));
-export type CaptionStatus = "pending" | "contested" | "approved" | "returned" | "stale" | "same-editor";
+export type CaptionStatus = "pending" | "contested" | "approved" | "returned" | "stale" | "same-editor" | "withdrawn";
+
+export interface ReviewCoords {
+  area: string;
+  display: string;
+  revision: number;
+}
 
 export interface Localization {
   locale: Locale;
@@ -12,11 +19,13 @@ export interface Localization {
   text: string | null;
   auditor: string | null;
   origins: Proof[];
+  withdrawal: WithdrawalEvidence | null;
 }
 
-export function localeReview(data: Program, entry: Event, requested: Locale): Localization {
-  const state: Localization = { locale: requested, status: "pending", text: null, auditor: null, origins: [] };
-  const scope = { area: entry.area, display: entry.display, revision: entry.revision, locale: requested };
+/** Caption/review evidence state before any withdrawal decision is layered on. */
+export function reviewStateAt(data: Program, coords: ReviewCoords, requested: Locale): Localization {
+  const state: Localization = { locale: requested, status: "pending", text: null, auditor: null, origins: [], withdrawal: null };
+  const scope = { area: coords.area, display: coords.display, revision: coords.revision, locale: requested };
   const c = recordKey({ ...scope, kind: "caption", text: "", author: "" });
   const r = recordKey({ ...scope, kind: "review", reviewer: "", result: "return", textHash: "" });
   const rejected = [...data.conflicting.get(c) ?? [], ...data.conflicting.get(r) ?? []];
@@ -39,6 +48,44 @@ export function localeReview(data: Program, entry: Event, requested: Locale): Lo
     return { ...state, status: "returned", auditor: approval.record.reviewer, origins: history };
   }
   return { ...state, status: "approved", text: draft.record.text, auditor: approval.record.reviewer, origins: history };
+}
+
+/** Review state with a qualified withdrawal applied to an approved caption. */
+export function localeReviewAt(data: Program, coords: ReviewCoords, requested: Locale): Localization {
+  const state = reviewStateAt(data, coords, requested);
+  if (state.status !== "approved" || !state.text || !state.auditor) {
+    return state;
+  }
+  const group = withdrawalGroupAt(data, { ...coords, locale: requested });
+  if (!group) {
+    return state;
+  }
+  const verdict = judgeWithdrawalGroup(group, {
+    status: state.status,
+    auditor: state.auditor,
+    approvedHash: captionHash(state.text),
+  });
+  if (!verdict.effective) {
+    return state;
+  }
+  const withdrawal: WithdrawalEvidence = {
+    code: verdict.code,
+    author: verdict.notice.author,
+    reason: verdict.notice.reason,
+    textHash: verdict.notice.textHash,
+    proofs: verdict.proofs,
+  };
+  return {
+    ...state,
+    status: "withdrawn",
+    text: null,
+    withdrawal,
+    origins: origins([...state.origins, ...verdict.proofs]),
+  };
+}
+
+export function localeReview(data: Program, entry: Event, requested: Locale): Localization {
+  return localeReviewAt(data, { area: entry.area, display: entry.display, revision: entry.revision }, requested);
 }
 
 export function captionHistory(data: Program, area: string, display: string) {

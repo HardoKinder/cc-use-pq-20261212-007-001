@@ -5,6 +5,7 @@ export const FRAME_BUDGET = {
   bytes: 16 * 1024 * 1024,
   records: 8192,
   issues: 1024,
+  batch: 8 * 1024 * 1024,
 } as const;
 
 const MARK = 30;
@@ -207,4 +208,21 @@ export function consume(name: string, source: Iterable<Uint8Array>) {
     reader.feed(chunk);
   }
   return reader.finish();
+}
+
+/**
+ * Accumulate separately delivered batches of one logical byte stream. Every
+ * installment stays within the 8 MiB delivery budget; cuts may fall inside a
+ * multibyte character or a frame because framing is byte oriented.
+ */
+export function consumeBatches(name: string, batches: readonly Uint8Array[]) {
+  if (!batches.length) {
+    throw new RangeError("provide at least one delivery batch");
+  }
+  for (const batch of batches) {
+    if (batch.byteLength > FRAME_BUDGET.batch) {
+      throw new RangeError("delivery batch exceeds 8 MiB");
+    }
+  }
+  return consume(name, batches);
 }

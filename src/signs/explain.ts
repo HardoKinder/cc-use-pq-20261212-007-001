@@ -17,11 +17,13 @@ export function explainDisplay(program: Program, area: string, version: number, 
   const fallback = native.status === "pending" && native.locale !== "zh"
     ? localeReview(program, item.record, "zh") : null;
   const rendered = native.status === "approved" ? native : fallback?.status === "approved" ? fallback : null;
+  const reasons = rendered ? [] : native.status === "withdrawn" && native.withdrawal
+    ? ["caption withdrawn: " + native.withdrawal.reason]
+    : ["the requested text has no accepted independent review"];
   return { display, found: true as const, area, version, locale, item: item.record,
     requested: native, fallback, publicText: rendered?.text ?? null,
-    signLanguage: rendered?.locale ?? null,
-    reasons: rendered ? [] : ["the requested text has no accepted independent review"],
-    evidence: origins([...item.origins, ...schedule.route?.origins ?? [], ...native.origins, ...fallback?.origins ?? []]) };
+    signLanguage: rendered?.locale ?? null, withdrawal: native.withdrawal ?? null,
+    reasons, evidence: origins([...item.origins, ...schedule.route?.origins ?? [], ...native.origins, ...fallback?.origins ?? []]) };
 }
 
 interface AuditRow {

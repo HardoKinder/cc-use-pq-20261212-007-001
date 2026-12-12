@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { id, integer, locale, type Locale } from "./program/events.js";
 import { readDocument, streamFiles } from "./program/files.js";
+import { FRAME_BUDGET } from "./stream/framing.js";
 import { areaLedger, issueWindow, compareSources } from "./program/ledger.js";
 import { walkSchedule, stopSummary } from "./signs/sweep.js";
 import { scanDifferences } from "./stream/provenance.js";
@@ -13,6 +14,7 @@ import { compareLanguages } from "./signs/localized.js";
 import { publishBoard, verifyBoard } from "./signs/edition.js";
 import { bundledDigest, selectedOrigins } from "./signs/distribution.js";
 import { editorHistory, issueRegister, routeHistory, shutdownReport } from "./signs/reports.js";
+import { withdrawalRegister } from "./signs/withdrawals.js";
 
 const HELP = [
   "inventory CHUNK ID=PATH...",
@@ -35,6 +37,7 @@ const HELP = [
   "editors CHUNK AREA DISPLAY LOCALE SOURCE...",
   "language CHUNK AREA LANG1 LANG2 LIMIT SOURCE...",
   "alerts CHUNK AREA VERSION FROM TO LIMIT SOURCE...",
+  "withdrawals CHUNK AREA LIMIT SOURCE...",
   "closed CHUNK AREA STOP FROM TO SOURCE...",
 ].join("\n");
 
@@ -118,6 +121,13 @@ export async function command(args: string[]) {
   }
   if (verb === "alerts") {
     return issueRegister(await source(fields.slice(5)), ...request(fields), numeric(fields[4], 1, 200));
+  }
+  if (verb === "withdrawals" || verb === "withdrawal" || verb === "withdraw"
+      || verb === "takedowns" || verb === "takedown"
+      || verb === "retractions" || verb === "retraction"
+      || verb === "recalls" || verb === "recall") {
+    const data = await streamFiles(fields.slice(2), chunk, FRAME_BUDGET.batch);
+    return withdrawalRegister(data, id(fields[0]), numeric(fields[1], 1, 200));
   }
   if (verb === "diff") {
     const split = fields.indexOf("--", 5);

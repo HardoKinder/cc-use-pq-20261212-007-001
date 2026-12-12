@@ -48,10 +48,11 @@ export async function readSource(source: Material, chunkSize: number, limit: num
   }
 }
 
-export async function streamFiles(args: string[], chunkSize: number) {
+export async function streamFiles(args: string[], chunkSize: number, perSourceCap: number = FRAME_BUDGET.bytes) {
   if (!args.length || args.length > 32) {
     throw new RangeError("provide one through 32 streams");
   }
+  integer(perSourceCap, 1, FRAME_BUDGET.bytes, "source cap");
   const sources = args.map(location);
   if (new Set(sources.map(row => row.id)).size !== sources.length) {
     throw new RangeError("source identifier must be unique");
@@ -59,7 +60,8 @@ export async function streamFiles(args: string[], chunkSize: number) {
   let available = FRAME_BUDGET.bytes * 2;
   const received = [];
   for (const source of sources) {
-    const data = await readSource(source, chunkSize, Math.min(available, FRAME_BUDGET.bytes));
+    const cap = Math.min(available, perSourceCap, FRAME_BUDGET.bytes);
+    const data = await readSource(source, chunkSize, cap);
     available -= data.data.bytes;
     received.push(data);
   }

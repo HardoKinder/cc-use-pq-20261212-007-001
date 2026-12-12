@@ -1,4 +1,4 @@
-import { type Locale, type Proof, cleanText, integer } from "../program/events.js";
+import { type Locale, type Proof, type WithdrawalEvidence, cleanText, integer } from "../program/events.js";
 import { origins, type Program } from "../program/intake.js";
 import { routeSchedule } from "./calendar.js";
 import { localeReview } from "./localized.js";
@@ -24,7 +24,7 @@ export interface Board {
   locales: Locale[];
   name: string | null;
   notices: PublicNotice[];
-  unavailable: { display: string; revision: number; language: Locale | null; cause: string; proofs: Proof[] }[];
+  unavailable: { display: string; revision: number; language: Locale | null; cause: string; proofs: Proof[]; withdrawal?: WithdrawalEvidence }[];
   issues: string[];
 }
 
@@ -50,7 +50,8 @@ export function assembleBoard(data: Program, area: string, version: number, firs
       const rendered = found.status === "approved" ? found : fallback?.status === "approved" ? fallback : null;
       if (!rendered?.text) {
         result.unavailable.push({ display, revision, language: requested, cause: "caption " + found.status,
-          proofs: origins([...item.origins, ...found.origins, ...fallback?.origins ?? []]) });
+          proofs: origins([...item.origins, ...found.origins, ...fallback?.origins ?? []]),
+          ...(found.withdrawal ? { withdrawal: found.withdrawal } : {}) });
         continue;
       }
       result.notices.push({ display, revision, stop, start, end, requested, language: rendered.locale,

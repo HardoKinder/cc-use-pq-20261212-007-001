@@ -81,8 +81,25 @@ export type Closure = {
   start: number;
   end: number;
 };
-export type ProgrammeRecord = Route | Event | Caption | Review | Closure;
+export type Withdrawal = {
+  kind: "withdrawal";
+  area: string;
+  display: string;
+  revision: number;
+  locale: Locale;
+  author: string;
+  reason: string;
+  textHash: string | null;
+};
+export type ProgrammeRecord = Route | Event | Caption | Review | Closure | Withdrawal;
 export type Proof = Omit<Frame, "value">;
+export type WithdrawalEvidence = {
+  code: string;
+  author: string;
+  reason: string;
+  textHash: string | null;
+  proofs: Proof[];
+};
 export type Item<R extends ProgrammeRecord = ProgrammeRecord> = { record: R; origins: Proof[] };
 
 export function locale(name: unknown): Locale {
@@ -107,8 +124,45 @@ export function fingerprint(value: unknown) {
   return value;
 }
 
+const WITHDRAWAL_KINDS = new Set(["withdrawal", "retraction", "takedown", "recall", "revocation"]);
+const WITHDRAWAL_KEYS = new Set([
+  "kind", "area", "display", "revision", "locale",
+  "author", "reviewer", "issuer", "reason", "message", "textHash", "hash",
+]);
+
+function parseWithdrawal(raw: unknown): Withdrawal {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new RangeError("record must be an object");
+  }
+  const row = raw as Record<string, unknown>;
+  for (const key of Object.keys(row)) {
+    if (!WITHDRAWAL_KEYS.has(key)) {
+      throw new RangeError("unexpected record shape");
+    }
+  }
+  const issuers = [row.author, row.reviewer, row.issuer].filter(value => value !== undefined && value !== null);
+  if (issuers.length > 1 && new Set(issuers).size > 1) {
+    throw new RangeError("conflicting withdrawal issuer fields");
+  }
+  const reason = row.reason ?? row.message;
+  const pinned = row.textHash ?? row.hash;
+  return {
+    kind: "withdrawal",
+    area: id(row.area),
+    display: id(row.display),
+    revision: revision(row.revision),
+    locale: locale(row.locale),
+    author: id(issuers[0]),
+    reason: cleanText(reason),
+    textHash: pinned === undefined || pinned === null ? null : fingerprint(pinned),
+  };
+}
+
 export function parseRecord(raw: unknown): ProgrammeRecord {
   const kind = raw && typeof raw === "object" && Object.hasOwn(raw, "kind") ? (raw as Record<string, unknown>).kind : null;
+  if (typeof kind === "string" && WITHDRAWAL_KINDS.has(kind)) {
+    return parseWithdrawal(raw);
+  }
   if (kind === "route") {
     const row = values(raw, ["kind", "area", "revision", "name", "stops"]);
     if (!Array.isArray(row.stops) || !row.stops.length || row.stops.length > 48) {
